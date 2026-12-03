@@ -5,6 +5,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 
 class StreamWishExtractorTest {
 
@@ -90,7 +91,7 @@ class StreamWishExtractorTest {
 
         assertEquals(
             "https://effective.example/stream/master.m3u8?token=example",
-            StreamWishExtractor.extractPlaylistUrl(playerScript, "https://effective.example/e/id".toHttpUrl()),
+            StreamWishExtractor.extractPlaylistUrls(playerScript, "https://effective.example/e/id".toHttpUrl()).first(),
         )
     }
 
@@ -100,7 +101,7 @@ class StreamWishExtractorTest {
 
         assertEquals(
             "https://effective.example/fallback.txt",
-            StreamWishExtractor.extractPlaylistUrl(script, "https://effective.example/e/id".toHttpUrl()),
+            StreamWishExtractor.extractPlaylistUrls(script, "https://effective.example/e/id".toHttpUrl()).first(),
         )
     }
 
@@ -111,7 +112,7 @@ class StreamWishExtractorTest {
         assertEquals(script, StreamWishExtractor.extractPlayerScript(listOf(script)))
         assertEquals(
             "https://effective.example/stream/master.txt",
-            StreamWishExtractor.extractPlaylistUrl(script, "https://effective.example/e/id".toHttpUrl()),
+            StreamWishExtractor.extractPlaylistUrls(script, "https://effective.example/e/id".toHttpUrl()).first(),
         )
     }
 
@@ -121,7 +122,34 @@ class StreamWishExtractorTest {
 
         assertEquals(
             "https://cdn.example/master.m3u8?token=example",
-            StreamWishExtractor.extractPlaylistUrl(script, "https://effective.example/e/id".toHttpUrl()),
+            StreamWishExtractor.extractPlaylistUrls(script, "https://effective.example/e/id".toHttpUrl()).single(),
         )
+    }
+
+    @Test
+    fun triesTheOlderPlaylistWhenThePlayerFallbackReturns403() {
+        val script = """var links={"hls2":"https://cdn.example/working.m3u8","hls3":"https://other.example/blocked.txt"};sources:[{file:links.hls4||links.hls3||links.hls2}]"""
+        val urls = StreamWishExtractor.extractPlaylistUrls(script, "https://effective.example/e/id".toHttpUrl())
+        val attempted = mutableListOf<String>()
+
+        val result = StreamWishExtractor.firstSuccessfulPlaylist(urls) { url ->
+            attempted += url
+            if (url.contains("blocked")) throw IOException("HTTP 403")
+            "video"
+        }
+
+        assertEquals("video", result)
+        assertEquals(listOf("https://other.example/blocked.txt", "https://cdn.example/working.m3u8"), attempted)
+    }
+
+    @Test
+    fun preservesFailuresWhenEveryPlaylistFails() {
+        val urls = listOf("first", "second")
+        val failure = org.junit.Assert.assertThrows(IOException::class.java) {
+            StreamWishExtractor.firstSuccessfulPlaylist(urls) { throw IOException(it) }
+        }
+
+        assertEquals("second", failure.message)
+        assertEquals("first", failure.suppressed.single().message)
     }
 }

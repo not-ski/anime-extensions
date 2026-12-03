@@ -20,6 +20,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import org.jsoup.Jsoup
+import java.io.IOException
 
 class StreamWishExtractor(private val client: OkHttpClient, private val headers: Headers) {
     private val dmcaServersRegex = """dmca\s*=\s*\[(.*?)]""".toRegex(RegexOption.DOT_MATCHES_ALL)
@@ -32,11 +33,15 @@ class StreamWishExtractor(private val client: OkHttpClient, private val headers:
         val embedUrl = getEmbedUrl(url).toHttpUrl()
         val id = getEmbedId(url)
         val isAbsoluteId = id.startsWith("https://") || id.startsWith("http://")
+        var lastFailure: Exception? = null
 
         for (fullUrl in candidateUrls(url)) {
             try {
                 val response = client.newCall(GET(fullUrl, headers)).await()
                 if (!response.isSuccessful) {
+                    val error = IOException("StreamWish embed returned HTTP ${response.code}")
+                    lastFailure?.let(error::addSuppressed)
+                    lastFailure = error
                     response.close()
                     continue
                 }
@@ -75,8 +80,8 @@ class StreamWishExtractor(private val client: OkHttpClient, private val headers:
                     val scriptUrl = scriptElement.absUrl("src")
                     val scriptContent = client.newCall(GET(scriptUrl, pageHeaders)).awaitSuccess().bodyString()
 
-                    val deobfuscatedScript = runCatching { Deobfuscator.deobfuscateScript(scriptContent) }.getOrNull()
-                        ?: continue
+                    val deobfuscatedScript = Deobfuscator.deobfuscateScript(scriptContent)
+                        ?: throw IOException("Could not decode StreamWish redirect script")
 
                     val dmcaServers = extractServerList(dmcaServersRegex, deobfuscatedScript)
 
@@ -89,7 +94,7 @@ class StreamWishExtractor(private val client: OkHttpClient, private val headers:
                         rulesServers,
                         mainServers,
                         dmcaServers,
-                    ).randomOrNull() ?: continue
+                    ).randomOrNull() ?: throw IOException("No StreamWish redirect server found")
 
                     val redirectedUrl = embedUrl.newBuilder()
                         .host(destination)
@@ -106,26 +111,31 @@ class StreamWishExtractor(private val client: OkHttpClient, private val headers:
                 }
 
                 val scriptBody = extractPlayerScript(doc.select("script").map { it.data() })
-                val masterUrl = scriptBody?.let { extractPlaylistUrl(it, pageUrl) }
+                val masterUrls = scriptBody?.let { extractPlaylistUrls(it, pageUrl) }.orEmpty()
 
-                if (masterUrl != null) {
+                if (scriptBody != null && masterUrls.isNotEmpty()) {
                     val subtitleList = extractSubtitles(scriptBody)
                     val playlistUtils = PlaylistUtils(client, pageHeaders)
 
-                    return playlistUtils.extractFromHls(
-                        playlistUrl = masterUrl,
-                        referer = refererForEmbed(pageUrl.toString()),
-                        videoNameGen = videoNameGen,
-                        subtitleList = playlistUtils.fixSubtitles(subtitleList),
-                    )
+                    return firstSuccessfulPlaylist(masterUrls) { masterUrl ->
+                        playlistUtils.extractFromHls(
+                            playlistUrl = masterUrl,
+                            referer = refererForEmbed(pageUrl.toString()),
+                            videoNameGen = videoNameGen,
+                            subtitleList = playlistUtils.fixSubtitles(subtitleList),
+                        )
+                    }
                 }
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Exception) {
-                if (isAbsoluteId) return emptyList()
+            } catch (error: Exception) {
+                lastFailure?.let(error::addSuppressed)
+                lastFailure = error
+                if (isAbsoluteId) break
             }
         }
 
+        lastFailure?.let { throw IOException("Failed to load StreamWish: ${it.message}", it) }
         return emptyList()
     }
 
@@ -248,27 +258,42 @@ class StreamWishExtractor(private val client: OkHttpClient, private val headers:
                 }
         }
 
-        internal fun extractPlaylistUrl(script: String, pageUrl: HttpUrl): String? {
+        internal fun extractPlaylistUrls(script: String, pageUrl: HttpUrl): List<String> {
             val declaration = PLAYER_LINKS_REGEX.find(script)
             val source = PLAYER_SOURCE_REGEX.find(script)
             if (declaration != null && source != null) {
                 val links = json.decodeFromString<PlayerLinks>(declaration.groupValues[1])
-                val selected = PLAYER_LINK_REFERENCE_REGEX.findAll(source.value)
-                    .map { match ->
+                return PLAYER_LINK_REFERENCE_REGEX.findAll(source.value)
+                    .mapNotNull { match ->
                         when (match.groupValues[1]) {
                             "hls2" -> links.hls2
                             "hls3" -> links.hls3
                             "hls4" -> links.hls4
                             else -> null
-                        }
+                        }?.takeIf { it.isNotEmpty() }
                     }
-                    .firstOrNull { !it.isNullOrEmpty() }
-                    ?: return null
-                return requireNotNull(pageUrl.resolve(selected)) { "Invalid StreamWish playlist URL" }.toString()
+                    .map { requireNotNull(pageUrl.resolve(it)) { "Invalid StreamWish playlist URL" }.toString() }
+                    .distinct()
+                    .toList()
             }
 
-            return M3U8_REGEX.find(script)?.value
-                ?.let { match -> if (match.startsWith("//")) "https:$match" else match }
+            return listOfNotNull(
+                M3U8_REGEX.find(script)?.value
+                    ?.let { match -> if (match.startsWith("//")) "https:$match" else match },
+            )
+        }
+
+        internal fun <T> firstSuccessfulPlaylist(urls: List<String>, fetch: (String) -> T): T {
+            var failure: IOException? = null
+            for (url in urls) {
+                try {
+                    return fetch(url)
+                } catch (error: IOException) {
+                    failure?.let(error::addSuppressed)
+                    failure = error
+                }
+            }
+            throw failure ?: IOException("No StreamWish playlists found")
         }
 
         private fun getEmbedUrl(url: String): String = if (url.contains("/f/")) {

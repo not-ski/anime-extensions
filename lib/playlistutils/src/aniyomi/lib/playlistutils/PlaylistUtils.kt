@@ -24,7 +24,11 @@ internal fun Response.readSuccessfulHlsPlaylist(): HlsPlaylistResponse {
     if (!isSuccessful) {
         throw IOException("HLS playlist request failed with HTTP $code")
     }
-    return HlsPlaylistResponse(request.url.toString(), bodyString())
+    val body = bodyString()
+    if (!body.trimStart('\uFEFF', ' ', '\n', '\r', '\t').startsWith("#EXTM3U")) {
+        throw IOException("HLS playlist response is not a valid playlist")
+    }
+    return HlsPlaylistResponse(request.url.toString(), body)
 }
 
 class PlaylistUtils(

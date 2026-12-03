@@ -14,6 +14,7 @@ import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.AniSource
 import keiyoushi.source.model.SAnimeUpdate
+import keiyoushi.source.stream.StreamInterceptor
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferencesLazy
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -110,6 +111,8 @@ abstract class Sextb : AniSource() {
     private val preferences by getPreferencesLazy()
     private val catalog by lazy { SextbCatalogClient(client, baseUrl, headers) }
     private val videoResolver by lazy { SextbVideoResolver(client, baseUrl, headers) }
+    private val streamWishStream = StreamWishStreamInterceptor()
+    override val streamInterceptors: List<StreamInterceptor> = listOf(streamWishStream)
 
     @Volatile
     private var cachedGenres = emptyList<SextbGenre>()
@@ -265,7 +268,10 @@ abstract class Sextb : AniSource() {
         return catalog.fetchHosters(embedUrl)
     }
 
-    override suspend fun fetchVideoList(hoster: Hoster): List<Video> = videoResolver.fetch(hoster)
+    override suspend fun fetchVideoList(hoster: Hoster): List<Video> {
+        val videos = videoResolver.fetch(hoster)
+        return if (hoster.hosterName == "StreamWish") videos.map(streamWishStream::prepare) else videos
+    }
 
     override suspend fun fetchResolvedVideo(video: Video): Video? = videoResolver.resolve(video)
 

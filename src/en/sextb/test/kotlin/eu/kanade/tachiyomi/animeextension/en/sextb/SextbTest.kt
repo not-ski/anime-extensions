@@ -20,15 +20,87 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 class SextbTest {
+
+    @Test
+    fun streamWishProxyStripsPngHeadersFromRegisteredSegments() {
+        val interceptor = StreamWishStreamInterceptor()
+        val playlistUrl = "https://player.example/stream/token/index.m3u8"
+        val segmentUrl = "https://p16-ad-site-sign-sg.tiktokcdn.com/ad-site-i18n-sg/segment.image?token=abc"
+        val prepared = interceptor.prepare(Video(videoUrl = playlistUrl))
+        val png = byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a) + ByteArray(62)
+        val transport = ByteArray(188 * 3).apply {
+            this[0] = 0x47
+            this[188] = 0x47
+            this[376] = 0x47
+        }
+        var forwardedRange: String? = "not called"
+        val client = OkHttpClient.Builder()
+            .addInterceptor(interceptor)
+            .addInterceptor { chain ->
+                val request = chain.request()
+                val body = if (request.url.toString() == playlistUrl) {
+                    "#EXTM3U\n#EXTINF:10,\n$segmentUrl\n".toResponseBody("application/vnd.apple.mpegurl".toMediaType())
+                } else {
+                    forwardedRange = request.header("Range")
+                    (png + transport).toResponseBody("image/png".toMediaType())
+                }
+                Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                    .code(200).message("OK").body(body).build()
+            }
+            .build()
+
+        assertTrue(interceptor.handles(Request.Builder().url(prepared.videoUrl).build().url))
+        client.newCall(Request.Builder().url(playlistUrl).build()).execute().close()
+        assertTrue(interceptor.handles(Request.Builder().url(segmentUrl).build().url))
+        client.newCall(Request.Builder().url(segmentUrl).header("Range", "bytes=0-10").build()).execute().use { response ->
+            assertEquals("video/mp2t", response.header("Content-Type"))
+            assertArrayEquals(transport, response.body.bytes())
+        }
+        assertEquals(null, forwardedRange)
+        assertFalse(interceptor.handles(Request.Builder().url("https://example.com/image").build().url))
+    }
+
+    @Test
+    fun streamWishProxyLeavesOtherPlaylistsUnchanged() {
+        val interceptor = StreamWishStreamInterceptor()
+        val video = Video(videoUrl = "https://cdn.example/hls2/master.m3u8")
+        assertEquals(video, interceptor.prepare(video))
+        assertFalse(interceptor.handles(Request.Builder().url(video.videoUrl).build().url))
+    }
+
+    @Test
+    fun streamWishProxyRejectsPngWithoutTransportStream() {
+        val png = byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a) + ByteArray(500)
+        assertThrows(IOException::class.java) { StreamWishStreamInterceptor.pngTransportOffset(png) }
+    }
+
+    @Test
+    fun streamWishProxyRejectsUnexpectedPartialResponses() {
+        val interceptor = StreamWishStreamInterceptor()
+        val url = "https://player.example/stream/token/index.m3u8"
+        interceptor.prepare(Video(videoUrl = url))
+        val client = OkHttpClient.Builder()
+            .addInterceptor(interceptor)
+            .addInterceptor { chain ->
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                    .code(206).message("Partial Content").body("#EXTM3U".toResponseBody()).build()
+            }
+            .build()
+
+        assertThrows(IOException::class.java) { client.newCall(Request.Builder().url(url).build()).execute() }
+    }
 
     @Test
     fun sortFilterMapsLatestToLastUpdatedAndNewReleaseSeparately() {

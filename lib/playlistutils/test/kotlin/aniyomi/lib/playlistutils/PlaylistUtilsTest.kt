@@ -33,6 +33,26 @@ class PlaylistUtilsTest {
     }
 
     @Test
+    fun rejectsAnErrorPageReturnedWithHttp200() {
+        val response = Response.Builder()
+            .request(Request.Builder().url("https://cdn.example/master.m3u8").build())
+            .protocol(Protocol.HTTP_1_1)
+            .code(200)
+            .message("OK")
+            .body("<html>Unavailable</html>".toResponseBody("text/html".toMediaType()))
+            .build()
+
+        try {
+            response.readSuccessfulHlsPlaylist()
+            fail("Expected the error page to be rejected")
+        } catch (error: IOException) {
+            assertEquals("HLS playlist response is not a valid playlist", error.message)
+        } finally {
+            response.close()
+        }
+    }
+
+    @Test
     fun resolvesRelativeVariantsAgainstTheEffectivePlaylistUrl() {
         val body = """
             #EXTM3U
