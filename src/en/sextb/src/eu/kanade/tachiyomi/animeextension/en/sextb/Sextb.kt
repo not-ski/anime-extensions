@@ -17,6 +17,7 @@ import keiyoushi.source.model.SAnimeUpdate
 import keiyoushi.source.stream.StreamInterceptor
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferencesLazy
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -268,9 +269,14 @@ abstract class Sextb : AniSource() {
         return catalog.fetchHosters(embedUrl)
     }
 
-    override suspend fun fetchVideoList(hoster: Hoster): List<Video> {
+    override suspend fun fetchVideoList(hoster: Hoster): List<Video> = try {
         val videos = videoResolver.fetch(hoster)
-        return if (hoster.hosterName == "StreamWish") videos.map(streamWishStream::prepare) else videos
+        if (hoster.hosterName == "StreamWish") videos.map(streamWishStream::prepare) else videos
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        if (hoster.hosterName == "StreamWish") Log.e("SEXTB", "StreamWish hoster failed to load", error)
+        throw error
     }
 
     override suspend fun fetchResolvedVideo(video: Video): Video? = videoResolver.resolve(video)

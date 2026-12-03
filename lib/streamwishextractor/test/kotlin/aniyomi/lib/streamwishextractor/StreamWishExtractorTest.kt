@@ -96,12 +96,12 @@ class StreamWishExtractorTest {
     }
 
     @Test
-    fun followsThePlayersFallbackOrderAndAcceptsRelativeTxtPlaylists() {
+    fun prefersTheLegacyAbsolutePlaylistWhenHls4IsMissing() {
         val script = """var links={"hls2":"https://cdn.example/last.m3u8","hls3":"/fallback.txt","hls4":""};sources:[{file:links.hls4||links.hls3||links.hls2}]"""
 
         assertEquals(
-            "https://effective.example/fallback.txt",
-            StreamWishExtractor.extractPlaylistUrls(script, "https://effective.example/e/id".toHttpUrl()).first(),
+            listOf("https://cdn.example/last.m3u8", "https://effective.example/fallback.txt"),
+            StreamWishExtractor.extractPlaylistUrls(script, "https://effective.example/e/id".toHttpUrl()),
         )
     }
 
@@ -127,19 +127,19 @@ class StreamWishExtractorTest {
     }
 
     @Test
-    fun triesTheOlderPlaylistWhenThePlayerFallbackReturns403() {
+    fun triesTheAlternativePlaylistWhenTheLegacyPlaylistReturns403() {
         val script = """var links={"hls2":"https://cdn.example/working.m3u8","hls3":"https://other.example/blocked.txt"};sources:[{file:links.hls4||links.hls3||links.hls2}]"""
         val urls = StreamWishExtractor.extractPlaylistUrls(script, "https://effective.example/e/id".toHttpUrl())
         val attempted = mutableListOf<String>()
 
         val result = StreamWishExtractor.firstSuccessfulPlaylist(urls) { url ->
             attempted += url
-            if (url.contains("blocked")) throw IOException("HTTP 403")
+            if (url.contains("working")) throw IOException("HTTP 403")
             "video"
         }
 
         assertEquals("video", result)
-        assertEquals(listOf("https://other.example/blocked.txt", "https://cdn.example/working.m3u8"), attempted)
+        assertEquals(listOf("https://cdn.example/working.m3u8", "https://other.example/blocked.txt"), attempted)
     }
 
     @Test

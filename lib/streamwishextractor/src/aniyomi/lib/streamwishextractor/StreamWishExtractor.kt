@@ -263,7 +263,7 @@ class StreamWishExtractor(private val client: OkHttpClient, private val headers:
             val source = PLAYER_SOURCE_REGEX.find(script)
             if (declaration != null && source != null) {
                 val links = json.decodeFromString<PlayerLinks>(declaration.groupValues[1])
-                return PLAYER_LINK_REFERENCE_REGEX.findAll(source.value)
+                val urls = PLAYER_LINK_REFERENCE_REGEX.findAll(source.value)
                     .mapNotNull { match ->
                         when (match.groupValues[1]) {
                             "hls2" -> links.hls2
@@ -275,6 +275,13 @@ class StreamWishExtractor(private val client: OkHttpClient, private val headers:
                     .map { requireNotNull(pageUrl.resolve(it)) { "Invalid StreamWish playlist URL" }.toString() }
                     .distinct()
                     .toList()
+
+                if (links.hls4.isNullOrEmpty()) {
+                    val legacyUrl = M3U8_REGEX.find(script)?.value
+                        ?.let { match -> if (match.startsWith("//")) "https:$match" else match }
+                    if (legacyUrl != null && legacyUrl in urls) return listOf(legacyUrl) + urls.filterNot { it == legacyUrl }
+                }
+                return urls
             }
 
             return listOfNotNull(
