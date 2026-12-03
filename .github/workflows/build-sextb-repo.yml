@@ -6,6 +6,7 @@ on:
       - master
     paths:
       - '.github/scripts/publish-sextb-repo.py'
+      - '.github/scripts/test_publish_sextb_repo.py'
       - '.github/workflows/build-sextb-repo.yml'
       - 'src/en/sextb/**'
   workflow_dispatch:
@@ -62,7 +63,9 @@ jobs:
         run: ./gradlew :src:en:sextb:assembleRelease
 
       - name: Generate repository files
-        run: python .github/scripts/publish-sextb-repo.py
+        run: |
+          python -m unittest discover -s .github/scripts -p test_publish_sextb_repo.py
+          python .github/scripts/publish-sextb-repo.py
 
       - name: Commit repository files
         run: |

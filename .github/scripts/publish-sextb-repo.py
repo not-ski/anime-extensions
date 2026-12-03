@@ -7,7 +7,11 @@ from pathlib import Path
 from zipfile import ZipFile
 
 APPLICATION_ICON_320_REGEX = re.compile(r"^application-icon-320:'([^']+)'", re.MULTILINE)
-CERTIFICATE_REGEX = re.compile(r"^Signer #(\d+) certificate SHA-256 digest:\s*([0-9a-fA-F]{64})\s*$", re.MULTILINE)
+CERTIFICATE_REGEX = re.compile(
+    r"^Signer (?P<signer>#\d+|\(minSdkVersion=\d+(?: \(dev release=true\))?, maxSdkVersion=\d+\))"
+    r" certificate SHA-256 digest: (?P<fingerprint>[0-9a-fA-F]{64})$",
+    re.MULTILINE,
+)
 LANGUAGE_REGEX = re.compile(r"aniyomi-([^.]+)")
 ROOT_DIR = Path(__file__).resolve().parents[2]
 SOURCE_DIR = ROOT_DIR / "src" / "en" / "sextb"
@@ -31,10 +35,20 @@ def signing_fingerprint(apk: Path) -> str:
         [str(get_build_tool("apksigner")), "verify", "--print-certs", str(apk)],
         text=True,
     )
-    matches = CERTIFICATE_REGEX.findall(output)
-    if len(matches) != 1 or matches[0][0] != "1":
-        raise RuntimeError(f"Expected exactly one verified APK signing certificate in {apk}")
-    return matches[0][1].lower()
+    matches = list(CERTIFICATE_REGEX.finditer(output))
+    certificate_lines = [line for line in output.splitlines() if "certificate SHA-256 digest:" in line and line.startswith("Signer ")]
+    signers = [match.group("signer") for match in matches]
+    fingerprints = {match.group("fingerprint").lower() for match in matches}
+    numbered_signers = [signer for signer in signers if signer.startswith("#")]
+    if (
+        len(matches) != len(certificate_lines)
+        or not matches
+        or len(fingerprints) != 1
+        or (numbered_signers and signers != ["#1"])
+    ):
+        labels = [line.split(" certificate SHA-256 digest:", 1)[0] for line in certificate_lines]
+        raise RuntimeError(f"Expected one verified APK signing key in {apk}; signer labels: {labels}")
+    return fingerprints.pop()
 
 
 def get_apk_path(apk_arg: Path | None) -> Path:
