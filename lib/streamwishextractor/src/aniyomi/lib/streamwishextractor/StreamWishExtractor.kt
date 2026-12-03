@@ -279,6 +279,8 @@ class StreamWishExtractor(private val client: OkHttpClient, private val headers:
                 if (links.hls4.isNullOrEmpty()) {
                     val legacyUrl = M3U8_REGEX.find(script)?.value
                         ?.let { match -> if (match.startsWith("//")) "https:$match" else match }
+                        ?.let(pageUrl::resolve)
+                        ?.toString()
                     if (legacyUrl != null && legacyUrl in urls) return listOf(legacyUrl) + urls.filterNot { it == legacyUrl }
                 }
                 return urls

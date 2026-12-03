@@ -106,6 +106,16 @@ class StreamWishExtractorTest {
     }
 
     @Test
+    fun normalizesLegacyHostnameBeforeComparingPlaylistUrls() {
+        val script = """var links={"hls2":"https://CDN.Example/legacy.m3u8","hls3":"https://other.example/blocked.txt"};sources:[{file:links.hls4||links.hls3||links.hls2}]"""
+
+        assertEquals(
+            listOf("https://cdn.example/legacy.m3u8", "https://other.example/blocked.txt"),
+            StreamWishExtractor.extractPlaylistUrls(script, "https://effective.example/e/id".toHttpUrl()),
+        )
+    }
+
+    @Test
     fun recognizesAPlayerWithOnlyARelativePlaylist() {
         val script = """var links={"hls4":"/stream/master.txt"};sources:[{file:links.hls4||links.hls3||links.hls2}]"""
 
