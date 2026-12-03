@@ -271,7 +271,11 @@ abstract class Sextb : AniSource() {
 
     override suspend fun fetchVideoList(hoster: Hoster): List<Video> = try {
         val videos = videoResolver.fetch(hoster)
-        if (hoster.hosterName == "StreamWish") videos.map(streamWishStream::prepare) else videos
+        if (hoster.hosterName == "StreamWish" || hoster.hosterName == "FileLions") {
+            videos.map(streamWishStream::prepare)
+        } else {
+            videos
+        }
     } catch (error: CancellationException) {
         throw error
     } catch (error: Exception) {

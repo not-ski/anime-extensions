@@ -18,7 +18,7 @@ tasks.matching { it.name.matches(Regex("ksp.*UnitTestKotlin")) }
 
 yuzono {
     name = "SEXTB"
-    versionCode = 39
+    versionCode = 40
     contentWarning = ContentWarning.NSFW
     libVersion = "16"
 
@@ -34,6 +34,7 @@ yuzono {
 
 dependencies {
     implementation(project(":lib:doodextractor"))
+    implementation(project(":lib:playlistutils"))
     implementation(project(":lib:streamtapeextractor"))
     implementation(project(":lib:streamwishextractor"))
     implementation(project(":lib:unpacker"))
