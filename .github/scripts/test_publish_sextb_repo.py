@@ -25,6 +25,19 @@ class SigningFingerprintTest(unittest.TestCase):
             self.fingerprint_from_output(f"Signer #1 certificate SHA-256 digest: {FINGERPRINT}\n"),
         )
 
+    def test_build_tools_37_v2_signer(self):
+        self.assertEqual(
+            FINGERPRINT,
+            self.fingerprint_from_output(f"V2 Signer: certificate SHA-256 digest: {FINGERPRINT}\n"),
+        )
+
+    def test_build_tools_37_rejects_multiple_v2_signers(self):
+        with self.assertRaisesRegex(RuntimeError, "Expected one verified APK signing key"):
+            self.fingerprint_from_output(
+                f"V2 Signer: certificate SHA-256 digest: {FINGERPRINT}\n"
+                f"V2 Signer: certificate SHA-256 digest: {FINGERPRINT}\n",
+            )
+
     def test_sdk_range_signers_with_same_key(self):
         self.assertEqual(
             FINGERPRINT,
