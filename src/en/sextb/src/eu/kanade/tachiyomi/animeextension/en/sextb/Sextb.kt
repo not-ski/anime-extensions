@@ -72,7 +72,7 @@ internal class ActressFilter : AnimeFilter.Text("Actress")
 internal class ContentTypeFilter :
     AnimeFilter.Select<String>(
         "Content Type",
-        arrayOf("Censored", "Uncensored", "All"),
+        arrayOf("Censored", "Uncensored", "All", "Subbed"),
     ) {
     init {
         state = 2
@@ -81,6 +81,7 @@ internal class ContentTypeFilter :
     fun selectedCategory(): SextbCatalogCategory? = when (state) {
         0 -> SextbCatalogCategory.CENSORED
         1 -> SextbCatalogCategory.UNCENSORED
+        3 -> SextbCatalogCategory.SUBBED
         else -> null
     }
 }

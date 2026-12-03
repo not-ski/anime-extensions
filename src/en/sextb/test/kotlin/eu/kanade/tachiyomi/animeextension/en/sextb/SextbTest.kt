@@ -134,6 +134,9 @@ class SextbTest {
         assertEquals(SextbCatalogCategory.UNCENSORED, filter.selectedCategory())
         filter.state = 2
         assertEquals(null, filter.selectedCategory())
+        filter.state = 3
+        assertEquals("Subbed", filter.values[filter.state])
+        assertEquals(SextbCatalogCategory.SUBBED, filter.selectedCategory())
     }
 
     @Test
@@ -384,12 +387,13 @@ class SextbTest {
         assertEquals("anal,drama", actressSearch?.queryParameter("genre"))
         assertEquals("release", actressSearch?.queryParameter("sort"))
         assertEquals("/actress/yuri-oshikawa", actressOnlySearch?.encodedPath)
+        assertEquals("reducing-mosaic", actressOnlySearch?.queryParameter("genre"))
         assertEquals("/genre/uncensored", ltxGenreSearch?.encodedPath)
         assertEquals("ltx-encode", ltxGenreSearch?.queryParameter("genre"))
         assertEquals("desc", ltxGenreSearch?.queryParameter("sort"))
         assertEquals("all", ltxGenreSearch?.queryParameter("version"))
         assertEquals("/actress/yuri-oshikawa", ltxActressSearch?.encodedPath)
-        assertEquals("ltx-encode", ltxActressSearch?.queryParameter("genre"))
+        assertEquals("ltx-encode,reducing-mosaic", ltxActressSearch?.queryParameter("genre"))
         assertEquals("/genre/censored", uncensoredSearch?.encodedPath)
         assertEquals("jav-uncensored", uncensoredSearch?.queryParameter("genre"))
         assertEquals("/genre/censored", punctuationSearchWithGenre?.encodedPath)
@@ -405,6 +409,105 @@ class SextbTest {
                 "release",
             ),
         )
+    }
+
+    @Test
+    fun subbedContentTypeUsesSubtitleGenrePath() {
+        val subbedOnly = SextbCatalog.searchUrl(
+            BASE_URL,
+            1,
+            "",
+            emptyList(),
+            null,
+            SextbCatalogCategory.SUBBED,
+            "release",
+        )
+        val url = SextbCatalog.searchUrl(
+            BASE_URL,
+            2,
+            "",
+            listOf("drama-77m63t0l"),
+            null,
+            SextbCatalogCategory.SUBBED,
+            "liked",
+        )
+
+        assertEquals("/genre/subtitle", subbedOnly?.encodedPath)
+        assertEquals("all", subbedOnly?.queryParameter("genre"))
+        assertEquals("/genre/subtitle", url?.encodedPath)
+        assertEquals("drama", url?.queryParameter("genre"))
+        assertEquals("2", url?.queryParameter("pg"))
+        assertEquals("liked", url?.queryParameter("sort"))
+    }
+
+    @Test
+    fun actressSearchCombinesContentTypeWithSelectedGenres() {
+        val cases = listOf(
+            SextbCatalogCategory.UNCENSORED to "drama,reducing-mosaic",
+            SextbCatalogCategory.SUBBED to "drama,english-subtitle",
+            SextbCatalogCategory.CENSORED to "drama",
+            null to "drama",
+        )
+        cases.forEach { (category, expectedGenres) ->
+            val url = SextbCatalog.searchUrl(
+                BASE_URL,
+                2,
+                "",
+                listOf("drama-77m63t0l"),
+                "Yuri Oshikawa",
+                category,
+                "liked",
+            )
+            assertEquals("/actress/yuri-oshikawa", url?.encodedPath)
+            assertEquals(expectedGenres, url?.queryParameter("genre"))
+            assertEquals("2", url?.queryParameter("pg"))
+            assertEquals("liked", url?.queryParameter("sort"))
+        }
+
+        val duplicate = SextbCatalog.searchUrl(
+            BASE_URL,
+            1,
+            "",
+            listOf("english-subtitle", "english-subtitle-77m63t0l"),
+            "Yuri Oshikawa",
+            SextbCatalogCategory.SUBBED,
+            "release",
+        )
+        assertEquals("english-subtitle", duplicate?.queryParameter("genre"))
+
+        val genreOnly = SextbCatalog.searchUrl(
+            BASE_URL,
+            1,
+            "",
+            listOf("english-subtitle"),
+            null,
+            null,
+            "release",
+        )
+        assertEquals("/genre/english-subtitle", genreOnly?.encodedPath)
+
+        val subbedOnly = SextbCatalog.searchUrl(
+            BASE_URL,
+            1,
+            "title",
+            emptyList(),
+            "Yuri Oshikawa",
+            SextbCatalogCategory.SUBBED,
+            "release",
+        )
+        assertEquals("/actress/yuri-oshikawa", subbedOnly?.encodedPath)
+        assertEquals("english-subtitle", subbedOnly?.queryParameter("genre"))
+
+        val censoredOnly = SextbCatalog.searchUrl(
+            BASE_URL,
+            1,
+            "",
+            emptyList(),
+            "Yuri Oshikawa",
+            SextbCatalogCategory.CENSORED,
+            "release",
+        )
+        assertEquals(null, censoredOnly?.queryParameter("genre"))
     }
 
     @Test

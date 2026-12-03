@@ -37,9 +37,10 @@ internal data class SextbGenre(
     val value: String,
 )
 
-internal enum class SextbCatalogCategory(val slug: String) {
-    CENSORED("censored"),
-    UNCENSORED("uncensored"),
+internal enum class SextbCatalogCategory(val slug: String, val actressGenre: String?) {
+    CENSORED("censored", null),
+    UNCENSORED("uncensored", "reducing-mosaic"),
+    SUBBED("subtitle", "english-subtitle"),
 }
 
 internal data class SextbAnimeDetails(
@@ -147,6 +148,7 @@ internal object SextbCatalog {
             .trim('-')
 
         if (actressSlug.isNotEmpty()) {
+            val genres = (selectedGenres.map(::genreQueryValue) + listOfNotNull(category?.actressGenre)).distinct()
             return baseUrl.toHttpUrl().newBuilder()
                 .addPathSegments("actress/$actressSlug")
                 .apply {
@@ -155,8 +157,8 @@ internal object SextbCatalog {
                     addQueryParameter("version", "all")
                     addQueryParameter("quality", "all")
                     addQueryParameter("year", "all")
-                    if (selectedGenres.isNotEmpty()) {
-                        addQueryParameter("genre", selectedGenres.joinToString(",", transform = ::genreQueryValue))
+                    if (genres.isNotEmpty()) {
+                        addQueryParameter("genre", genres.joinToString(","))
                     }
                     addQueryParameter("sort", sort)
                 }
@@ -185,11 +187,15 @@ internal object SextbCatalog {
             .build()
     }
 
-    private fun genrePathValue(value: String): String = genreIdSuffixRegex.replace(value, "")
+    private fun genrePathValue(value: String): String = if (value == SextbCatalogCategory.SUBBED.actressGenre) {
+        value
+    } else {
+        genreIdSuffixRegex.replace(value, "")
+    }
 
     private fun genreQueryValue(value: String): String = when (value) {
         "uncensored-dc02d84q" -> "jav-uncensored"
-        else -> genreIdSuffixRegex.replace(value, "")
+        else -> genrePathValue(value)
     }
 
     fun parseListing(document: Document): SextbListing {
