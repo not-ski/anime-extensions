@@ -82,4 +82,46 @@ class StreamWishExtractorTest {
             StreamWishExtractor.extractPlayerScript(listOf(packedScript)),
         )
     }
+
+    @Test
+    fun usesThePackedPlayersSelectedRelativePlaylistInsteadOfTheFirstAbsoluteUrl() {
+        val packedScript = """eval(function(p,a,c,k,e,r){return p}('0;1:{2:3.4||3.5||3.6}',10,7,'var links={"hls2":"https://cdn.example/broken.m3u8","hls3":"https://cdn.example/fallback.txt","hls4":"/stream/master.m3u8?token=example"}|sources|file|links|hls4|hls3|hls2'.split('|')))"""
+        val playerScript = requireNotNull(StreamWishExtractor.extractPlayerScript(listOf(packedScript)))
+
+        assertEquals(
+            "https://effective.example/stream/master.m3u8?token=example",
+            StreamWishExtractor.extractPlaylistUrl(playerScript, "https://effective.example/e/id".toHttpUrl()),
+        )
+    }
+
+    @Test
+    fun followsThePlayersFallbackOrderAndAcceptsRelativeTxtPlaylists() {
+        val script = """var links={"hls2":"https://cdn.example/last.m3u8","hls3":"/fallback.txt","hls4":""};sources:[{file:links.hls4||links.hls3||links.hls2}]"""
+
+        assertEquals(
+            "https://effective.example/fallback.txt",
+            StreamWishExtractor.extractPlaylistUrl(script, "https://effective.example/e/id".toHttpUrl()),
+        )
+    }
+
+    @Test
+    fun recognizesAPlayerWithOnlyARelativePlaylist() {
+        val script = """var links={"hls4":"/stream/master.txt"};sources:[{file:links.hls4||links.hls3||links.hls2}]"""
+
+        assertEquals(script, StreamWishExtractor.extractPlayerScript(listOf(script)))
+        assertEquals(
+            "https://effective.example/stream/master.txt",
+            StreamWishExtractor.extractPlaylistUrl(script, "https://effective.example/e/id".toHttpUrl()),
+        )
+    }
+
+    @Test
+    fun keepsGenericAbsolutePlaylistExtraction() {
+        val script = """player.setup({file:"//cdn.example/master.m3u8?token=example"})"""
+
+        assertEquals(
+            "https://cdn.example/master.m3u8?token=example",
+            StreamWishExtractor.extractPlaylistUrl(script, "https://effective.example/e/id".toHttpUrl()),
+        )
+    }
 }

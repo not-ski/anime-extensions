@@ -16,16 +16,12 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import okhttp3.Headers
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import org.jsoup.Jsoup
 
 class StreamWishExtractor(private val client: OkHttpClient, private val headers: Headers) {
-    private val json = Json {
-        isLenient = true
-        ignoreUnknownKeys = true
-    }
-
     private val dmcaServersRegex = """dmca\s*=\s*\[(.*?)]""".toRegex(RegexOption.DOT_MATCHES_ALL)
     private val mainServersRegex = """main\s*=\s*\[(.*?)]""".toRegex(RegexOption.DOT_MATCHES_ALL)
     private val rulesServersRegex = """rules\s*=\s*\[(.*?)]""".toRegex(RegexOption.DOT_MATCHES_ALL)
@@ -110,11 +106,7 @@ class StreamWishExtractor(private val client: OkHttpClient, private val headers:
                 }
 
                 val scriptBody = extractPlayerScript(doc.select("script").map { it.data() })
-
-                val masterUrl = scriptBody?.let {
-                    M3U8_REGEX.find(it)?.value
-                        ?.let { match -> if (match.startsWith("//")) "https:$match" else match }
-                }
+                val masterUrl = scriptBody?.let { extractPlaylistUrl(it, pageUrl) }
 
                 if (masterUrl != null) {
                     val subtitleList = extractSubtitles(scriptBody)
@@ -162,10 +154,26 @@ class StreamWishExtractor(private val client: OkHttpClient, private val headers:
     @Serializable
     private data class TrackDto(val file: String, val kind: String, val label: String? = null)
 
+    @Serializable
+    private class PlayerLinks(
+        val hls2: String? = null,
+        val hls3: String? = null,
+        val hls4: String? = null,
+    )
+
     companion object {
+        private val json = Json {
+            isLenient = true
+            ignoreUnknownKeys = true
+        }
         private val M3U8_REGEX by lazy {
             Regex("""(?:https?:)?//[^"'\\\s<>]+?\.m3u8(?:\?[^"'\\\s<>]*)?""", RegexOption.IGNORE_CASE)
         }
+        private val PLAYER_LINKS_REGEX by lazy { Regex("""\bvar\s+links\s*=\s*(\{[^}]*})""") }
+        private val PLAYER_SOURCE_REGEX by lazy {
+            Regex("""\bfile\s*:\s*links\.hls[234](?:\s*\|\|\s*links\.hls[234])*""")
+        }
+        private val PLAYER_LINK_REFERENCE_REGEX by lazy { Regex("""links\.(hls[234])""") }
         private val FIX_TRACKS_REGEX by lazy { Regex("""(?<!")(file|kind|label)(?!")""") }
         private val DOMAINS = listOf(
             "streamwish.com",
@@ -234,7 +242,33 @@ class StreamWishExtractor(private val client: OkHttpClient, private val headers:
                 script
             }
             unpacked.replace("\\/", "/")
-                .takeIf { M3U8_REGEX.containsMatchIn(it) }
+                .takeIf {
+                    M3U8_REGEX.containsMatchIn(it) ||
+                        (PLAYER_LINKS_REGEX.containsMatchIn(it) && PLAYER_SOURCE_REGEX.containsMatchIn(it))
+                }
+        }
+
+        internal fun extractPlaylistUrl(script: String, pageUrl: HttpUrl): String? {
+            val declaration = PLAYER_LINKS_REGEX.find(script)
+            val source = PLAYER_SOURCE_REGEX.find(script)
+            if (declaration != null && source != null) {
+                val links = json.decodeFromString<PlayerLinks>(declaration.groupValues[1])
+                val selected = PLAYER_LINK_REFERENCE_REGEX.findAll(source.value)
+                    .map { match ->
+                        when (match.groupValues[1]) {
+                            "hls2" -> links.hls2
+                            "hls3" -> links.hls3
+                            "hls4" -> links.hls4
+                            else -> null
+                        }
+                    }
+                    .firstOrNull { !it.isNullOrEmpty() }
+                    ?: return null
+                return requireNotNull(pageUrl.resolve(selected)) { "Invalid StreamWish playlist URL" }.toString()
+            }
+
+            return M3U8_REGEX.find(script)?.value
+                ?.let { match -> if (match.startsWith("//")) "https:$match" else match }
         }
 
         private fun getEmbedUrl(url: String): String = if (url.contains("/f/")) {
