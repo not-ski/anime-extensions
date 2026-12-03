@@ -18,7 +18,7 @@ tasks.matching { it.name.matches(Regex("ksp.*UnitTestKotlin")) }
 
 yuzono {
     name = "SEXTB"
-    versionCode = 40
+    versionCode = 41
     contentWarning = ContentWarning.NSFW
     libVersion = "16"
 

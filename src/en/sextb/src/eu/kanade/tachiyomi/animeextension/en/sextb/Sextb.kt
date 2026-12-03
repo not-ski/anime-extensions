@@ -72,7 +72,7 @@ internal class ActressFilter : AnimeFilter.Text("Actress")
 internal class ContentTypeFilter :
     AnimeFilter.Select<String>(
         "Content Type",
-        arrayOf("Censored", "Uncensored", "N/A"),
+        arrayOf("Censored", "Uncensored", "All"),
     ) {
     init {
         state = 2

@@ -123,9 +123,10 @@ class SextbTest {
     }
 
     @Test
-    fun contentTypeFilterDefaultsToNAAndSelectsGenreRoutes() {
+    fun contentTypeFilterDefaultsToAllAndSelectsGenreRoutes() {
         val filter = ContentTypeFilter()
 
+        assertEquals("All", filter.values[filter.state])
         assertEquals(null, filter.selectedCategory())
         filter.state = 0
         assertEquals(SextbCatalogCategory.CENSORED, filter.selectedCategory())
