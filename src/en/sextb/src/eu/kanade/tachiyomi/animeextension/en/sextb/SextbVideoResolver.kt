@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.animeextension.en.sextb
 
 import aniyomi.lib.doodextractor.DoodExtractor
-import aniyomi.lib.playlistutils.PlaylistUtils
 import aniyomi.lib.streamtapeextractor.StreamTapeExtractor
 import aniyomi.lib.streamwishextractor.StreamWishExtractor
 import eu.kanade.tachiyomi.animesource.model.Hoster
@@ -16,7 +15,6 @@ import keiyoushi.utils.parseAs
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -60,7 +58,6 @@ internal class SextbVideoResolver(
     },
     private val parseDocument: (Response) -> Document = { it.asJsoup() },
     private val extractStreamWishVideos: (suspend (String, String, Headers) -> List<Video>)? = null,
-    private val extractFileLionsPlaylist: ((String, String, Headers, String) -> List<Video>)? = null,
 ) {
     private val doodExtractor by lazy { DoodExtractor(client) }
     private val streamTapeExtractor by lazy { StreamTapeExtractor(client) }
@@ -175,31 +172,17 @@ internal class SextbVideoResolver(
             playerScript to response.request.url
         }
         val unpacked = (JsUnpacker.unpackAndCombine(script) ?: script).replace("\\/", "/")
+        val playlistUrl = FILELIONS_M3U8_REGEX.find(unpacked)?.value
+            ?: FILELIONS_RELATIVE_M3U8_REGEX.find(unpacked)?.groupValues?.get(1)
+                ?.let(pageUrl::resolve)
+                ?.toString()
+            ?: throw IOException("FileLions player script contained no HLS playlist")
         val playbackReferer = pageUrl.newBuilder()
             .encodedPath("/")
             .query(null)
             .fragment(null)
             .build()
             .toString()
-        val links = FILELIONS_LINKS_REGEX.find(unpacked)
-        if (links != null && FILELIONS_HLS4_SOURCE_REGEX.containsMatchIn(unpacked)) {
-            val hls4 = json.decodeFromString<FileLionsPlayerLinks>(links.groupValues[1]).hls4
-            if (!hls4.isNullOrEmpty()) {
-                val playlistUrl = pageUrl.resolve(hls4)?.toString()
-                    ?: throw IOException("Invalid FileLions playlist URL")
-                return extractFileLionsPlaylist?.invoke(playlistUrl, title, videoHeaders, playbackReferer)
-                    ?: PlaylistUtils(providerClient, videoHeaders).extractFromHls(
-                        playlistUrl = playlistUrl,
-                        referer = playbackReferer,
-                        videoNameGen = { "$title - $it" },
-                    )
-            }
-        }
-        val playlistUrl = FILELIONS_M3U8_REGEX.find(unpacked)?.value
-            ?: FILELIONS_RELATIVE_M3U8_REGEX.find(unpacked)?.groupValues?.get(1)
-                ?.let(pageUrl::resolve)
-                ?.toString()
-            ?: throw IOException("FileLions player script contained no HLS playlist")
 
         return listOf(
             Video(
@@ -394,8 +377,6 @@ internal class SextbVideoResolver(
         private val FILELIONS_M3U8_REGEX = Regex("""https?://[^"'\\\s<>]+\.m3u8[^"'\\\s<>]*""", RegexOption.IGNORE_CASE)
         private val FILELIONS_RELATIVE_M3U8_REGEX =
             Regex("""["'](/[^"'\\\s<>]+\.m3u8[^"'\\\s<>]*)["']""", RegexOption.IGNORE_CASE)
-        private val FILELIONS_LINKS_REGEX = Regex("""\bvar\s+links\s*=\s*(\{[^}]*})""")
-        private val FILELIONS_HLS4_SOURCE_REGEX = Regex("""\bfile\s*:\s*links\.hls4\b""")
         private val DIRECT_STREAM_EXTENSIONS = setOf(".m3u8", ".mp4", ".mpd", ".m4v", ".webm")
 
         private data class PlayerTokens(
@@ -407,9 +388,6 @@ internal class SextbVideoResolver(
                 pk = nextPk
             }
         }
-
-        @Serializable
-        private class FileLionsPlayerLinks(val hls4: String? = null)
 
         fun providerFor(hosterName: String, host: String?): SextbVideoProvider = when {
             hosterName == "F4" || host.isF4Host() -> SextbVideoProvider.F4

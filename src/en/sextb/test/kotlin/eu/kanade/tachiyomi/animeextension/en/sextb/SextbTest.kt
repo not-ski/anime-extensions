@@ -815,58 +815,6 @@ class SextbTest {
     }
 
     @Test
-    fun fileLionsUsesPlayerSelectedRelativePlaylistAndPreparesItsVariants() = runBlocking {
-        val embedUrl = "https://ryderjet.com/v/file-id"
-        val script = """
-            <script>
-            var links={"hls2":"https://blocked.example/master.m3u8","hls4":"/stream/token/master.m3u8"};
-            sources:[{file:links.hls4||links.hls3||links.hls2}]
-            </script>
-        """.trimIndent()
-        val client = OkHttpClient.Builder()
-            .addInterceptor { chain ->
-                val request = chain.request()
-                when {
-                    request.url.host == "sextb.example" && request.url.encodedPath == "/e/abc-123" ->
-                        request.response(200, """<script>var pt = "token", pk = "secret";</script>""")
-                    request.url.encodedPath == "/ajax/player" -> {
-                        val playerHtml = """<iframe src="$embedUrl"></iframe>"""
-                        request.response(200, """{"player_enc":"${xorEncrypt(playerHtml, "secret")}"}""")
-                    }
-                    request.url.toString() == embedUrl -> request.response(200, script)
-                    else -> error("Unexpected request: ${request.url}")
-                }
-            }
-            .build()
-        var selectedPlaylist: String? = null
-        var playlistReferer: String? = null
-        val resolver = testResolver(
-            client,
-            Headers.headersOf("User-Agent", "test"),
-            extractFileLionsPlaylist = { url, title, _, referer ->
-                selectedPlaylist = url
-                playlistReferer = referer
-                listOf(Video(videoUrl = "https://ryderjet.com/stream/token/720.m3u8", videoTitle = "$title - 720p"))
-            },
-        )
-        val video = resolver.fetch(
-            Hoster(
-                hosterUrl = "$BASE_URL/e/abc-123",
-                hosterName = "FileLions",
-                internalData = "film-1|episode-filelions",
-            ),
-        ).single()
-        val interceptor = StreamWishStreamInterceptor()
-        val prepared = interceptor.prepare(video)
-
-        assertEquals("https://ryderjet.com/stream/token/master.m3u8", selectedPlaylist)
-        assertEquals("https://ryderjet.com/", playlistReferer)
-        assertEquals("FileLions - 720p", video.videoTitle)
-        assertTrue(interceptor.handles(Request.Builder().url(prepared.videoUrl).build().url))
-        assertTrue(prepared.mpvArgs.any { it.second.contains("allowed_extensions=ALL") })
-    }
-
-    @Test
     fun directMediaUrlsAreNotSentBackThroughProviderExtractors() = runBlocking {
         val mixDropUrl = "https://cdn.example/v2/video.mp4?token=redacted"
         val fileLionsUrl = "https://cdn.example/stream/video/index-f2-v1-a1.m3u8?token=redacted"
@@ -1104,7 +1052,6 @@ class SextbTest {
         client: OkHttpClient,
         headers: Headers,
         extractStreamWishVideos: (suspend (String, String, Headers) -> List<Video>)? = null,
-        extractFileLionsPlaylist: ((String, String, Headers, String) -> List<Video>)? = null,
     ) = SextbVideoResolver(
         client = client,
         baseUrl = BASE_URL,
@@ -1118,7 +1065,6 @@ class SextbTest {
         },
         parseDocument = { response -> Jsoup.parse(response.body.string(), response.request.url.toString()) },
         extractStreamWishVideos = extractStreamWishVideos,
-        extractFileLionsPlaylist = extractFileLionsPlaylist,
     )
 
     companion object {
