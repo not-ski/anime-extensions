@@ -8,6 +8,15 @@ build/
 *.iml
 repo/
 apk/
+!/repo/
+/repo/*
+!/repo/index.min.json
+!/repo/apk/
+/repo/apk/*
+!/repo/apk/aniyomi-en.sextb-v*.apk
+!/repo/icon/
+/repo/icon/*
+!/repo/icon/eu.kanade.tachiyomi.animeextension.en.sextb.png
 gen
 generated-src/
 .kotlin

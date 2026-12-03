@@ -29,6 +29,12 @@ This repository contains the available extension catalogues for the [Anikku](htt
 https://raw.githubusercontent.com/yuzono/anime-repo/repo/index.min.json
 ```
 
+This fork also publishes a standalone SEXTB repository:
+
+```html
+https://raw.githubusercontent.com/not-ski/anime-extensions/master/repo/index.min.json
+```
+
 ### Manual downloads
 
 If you prefer to directly download the APK files, they are available via [website](https://yuzono.github.io/extensions-aniyomi/) or directly in this GitHub repository in the [`repo` branch](https://github.com/yuzono/anime-repo/tree/repo/apk).

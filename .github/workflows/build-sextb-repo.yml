@@ -1,0 +1,81 @@
+name: Build SexTB repository
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - '.github/scripts/publish-sextb-repo.py'
+      - '.github/workflows/build-sextb-repo.yml'
+      - 'src/en/sextb/**'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: build-sextb-repo-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout master
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: 25
+          distribution: temurin
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Prepare signing key
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          ALIAS: ${{ secrets.ALIAS }}
+          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          for name in SIGNING_KEY ALIAS KEY_STORE_PASSWORD KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Configure the $name repository secret to publish signed APK updates."
+              exit 1
+            fi
+          done
+          printf '%s' "$SIGNING_KEY" | base64 --decode > signingkey.jks
+          chmod 600 signingkey.jks
+
+      - name: Build SEXTB
+        env:
+          ALIAS: ${{ secrets.ALIAS }}
+          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew :src:en:sextb:assembleRelease
+
+      - name: Generate repository files
+        run: python .github/scripts/publish-sextb-repo.py
+
+      - name: Commit repository files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -- repo/index.min.json repo/apk repo/icon
+          if git diff --cached --quiet; then
+            echo "Repository files are already up to date."
+            exit 0
+          fi
+          git commit -m "Publish SEXTB extension repository"
+          git push origin "HEAD:$GITHUB_REF"
+
+      - name: Remove signing key
+        if: always()
+        run: rm -f signingkey.jks

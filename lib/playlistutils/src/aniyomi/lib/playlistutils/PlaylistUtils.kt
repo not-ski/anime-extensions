@@ -13,8 +13,19 @@ import keiyoushi.utils.useAsJsoup
 import okhttp3.Headers
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.Response
 import java.io.File
+import java.io.IOException
 import kotlin.math.abs
+
+internal data class HlsPlaylistResponse(val url: String, val body: String)
+
+internal fun Response.readSuccessfulHlsPlaylist(): HlsPlaylistResponse {
+    if (!isSuccessful) {
+        throw IOException("HLS playlist request failed with HTTP $code")
+    }
+    return HlsPlaylistResponse(request.url.toString(), bodyString())
+}
 
 class PlaylistUtils(
     private val client: OkHttpClient,
@@ -99,13 +110,16 @@ class PlaylistUtils(
     ): List<Video> {
         val masterHeaders = masterHeadersGen(headers, referer)
 
-        val masterPlaylist = client.newCall(GET(playlistUrl, masterHeaders))
-            .execute().bodyString()
+        val master = client.newCall(GET(playlistUrl, masterHeaders))
+            .execute().use { response ->
+                response.readSuccessfulHlsPlaylist()
+            }
+        val effectivePlaylistUrl = master.url
 
-        val variants = parseHlsMasterPlaylist(playlistUrl, masterPlaylist)
+        val variants = parseHlsMasterPlaylist(effectivePlaylistUrl, master.body)
             ?: return listOf(
                 Video(
-                    videoUrl = playlistUrl,
+                    videoUrl = effectivePlaylistUrl,
                     videoTitle = videoNameGen("Video"),
                     headers = masterHeaders,
                     subtitleTracks = subtitleList,
