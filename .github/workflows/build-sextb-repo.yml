@@ -68,7 +68,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -- repo/index.min.json repo/apk repo/icon
+          git add -- repo/index.min.json repo/repo.json repo/apk repo/icon
           if git diff --cached --quiet; then
             echo "Repository files are already up to date."
             exit 0

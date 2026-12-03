@@ -11,6 +11,7 @@ apk/
 !/repo/
 /repo/*
 !/repo/index.min.json
+!/repo/repo.json
 !/repo/apk/
 /repo/apk/*
 !/repo/apk/aniyomi-en.sextb-v*.apk

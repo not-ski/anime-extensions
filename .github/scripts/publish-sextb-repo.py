@@ -7,22 +7,34 @@ from pathlib import Path
 from zipfile import ZipFile
 
 APPLICATION_ICON_320_REGEX = re.compile(r"^application-icon-320:'([^']+)'", re.MULTILINE)
+CERTIFICATE_REGEX = re.compile(r"^Signer #(\d+) certificate SHA-256 digest:\s*([0-9a-fA-F]{64})\s*$", re.MULTILINE)
 LANGUAGE_REGEX = re.compile(r"aniyomi-([^.]+)")
 ROOT_DIR = Path(__file__).resolve().parents[2]
 SOURCE_DIR = ROOT_DIR / "src" / "en" / "sextb"
 INFO_FILE = SOURCE_DIR / "build" / "keiyoushi-source-info.json"
 
 
-def get_aapt() -> Path:
+def get_build_tool(name: str) -> Path:
     sdk_dir = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
     if not sdk_dir:
         raise RuntimeError("ANDROID_HOME or ANDROID_SDK_ROOT must point to the Android SDK")
 
-    executable = "aapt.exe" if os.name == "nt" else "aapt"
+    executable = f"{name}{'.bat' if name == 'apksigner' else '.exe'}" if os.name == "nt" else name
     candidates = sorted((Path(sdk_dir) / "build-tools").glob(f"*/{executable}"))
     if not candidates:
         raise RuntimeError(f"Could not find {executable} in the Android SDK build-tools")
     return candidates[-1]
+
+
+def signing_fingerprint(apk: Path) -> str:
+    output = subprocess.check_output(
+        [str(get_build_tool("apksigner")), "verify", "--print-certs", str(apk)],
+        text=True,
+    )
+    matches = CERTIFICATE_REGEX.findall(output)
+    if len(matches) != 1 or matches[0][0] != "1":
+        raise RuntimeError(f"Expected exactly one verified APK signing certificate in {apk}")
+    return matches[0][1].lower()
 
 
 def get_apk_path(apk_arg: Path | None) -> Path:
@@ -59,6 +71,14 @@ def main() -> None:
         info = json.load(file)
 
     apk = get_apk_path(args.apk)
+    fingerprint = signing_fingerprint(apk)
+    repo_metadata = args.repo_dir / "repo.json"
+    if repo_metadata.exists():
+        with repo_metadata.open(encoding="utf-8") as file:
+            previous_fingerprint = json.load(file)["meta"]["signingKeyFingerprint"]
+        if previous_fingerprint != fingerprint:
+            raise RuntimeError("APK signing certificate differs from the published repository signing key")
+
     apk_name = f"aniyomi-en.sextb-v{info['versionName']}.apk"
     apk_output = args.repo_dir / "apk" / apk_name
     icon_output = args.repo_dir / "icon" / f"{info['packageName']}.png"
@@ -67,7 +87,7 @@ def main() -> None:
     apk_output.write_bytes(apk.read_bytes())
 
     badging = subprocess.check_output(
-        [get_aapt(), "dump", "--include-meta-data", "badging", str(apk)],
+        [get_build_tool("aapt"), "dump", "--include-meta-data", "badging", str(apk)],
         text=True,
     )
     icon_match = APPLICATION_ICON_320_REGEX.search(badging)
@@ -102,7 +122,22 @@ def main() -> None:
     with index.open("w", encoding="utf-8") as file:
         json.dump([entry], file, ensure_ascii=False, separators=(",", ":"))
 
-    print(f"Published {apk_output}, {icon_output}, and {index}")
+    with repo_metadata.open("w", encoding="utf-8") as file:
+        json.dump(
+            {
+                "meta": {
+                    "name": "SEXTB",
+                    "shortName": "SEXTB",
+                    "website": "https://github.com/not-ski/anime-extensions",
+                    "signingKeyFingerprint": fingerprint,
+                },
+            },
+            file,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+
+    print(f"Published {apk_output}, {icon_output}, {index}, and {repo_metadata}")
 
 
 if __name__ == "__main__":
